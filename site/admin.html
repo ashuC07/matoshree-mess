@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matoshree Mess - Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Matoshree Mess</h1><button id="logout" class="light hidden">Log out</button></header>
+<main>
+  <form id="login" class="card narrow">
+    <h2>Admin login</h2>
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="password" type="password" placeholder="Password" required>
+    <button>Log in</button>
+    <div id="loginMsg" class="bad"></div>
+  </form>
+
+  <div id="app" class="hidden">
+    <div class="grid card">
+      <div><label>Active members</label><div class="stat" id="sActive">0</div></div>
+      <div><label>Lunch served today</label><div class="stat" id="sLunch">0</div></div>
+      <div><label>Dinner served today</label><div class="stat" id="sDinner">0</div></div>
+    </div>
+
+    <form id="memberForm" class="card">
+      <h2 id="formTitle">Add member</h2>
+      <input type="hidden" id="id">
+      <div class="grid">
+        <div><label>Name</label><input id="name" required></div>
+        <div><label>Phone (10 digits)</label><input id="phone" inputmode="numeric" pattern="[0-9]{10}"></div>
+        <div><label>Roll no.</label><input id="roll_no"></div>
+        <div><label>Plan</label><select id="meals_per_day"><option value="2">2 times a day</option><option value="1">1 time a day</option></select></div>
+        <div id="slotBox" class="hidden"><label>Which meal</label><select id="one_meal_slot"><option value="any">Lunch OR dinner</option><option value="lunch">Lunch only</option><option value="dinner">Dinner only</option></select></div>
+        <div><label>Start date</label><input id="start_date" type="date" required></div>
+        <div><label>End date</label><input id="end_date" type="date" required></div>
+        <div><button>Save</button> <button type="button" id="cancel" class="light">Clear</button></div>
+      </div>
+    </form>
+
+    <form id="timeForm" class="card">
+      <h2>Meal timings</h2>
+      <div class="grid">
+        <div><label>Lunch from</label><input type="time" id="lunch_start" required></div>
+        <div><label>Lunch to</label><input type="time" id="lunch_end" required></div>
+        <div><label>Dinner from</label><input type="time" id="dinner_start" required></div>
+        <div><label>Dinner to</label><input type="time" id="dinner_end" required></div>
+        <div><button>Save timings</button></div>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2>Members</h2>
+      <input id="search" placeholder="Search name, roll or phone">
+      <div class="scroll"><table>
+        <thead><tr><th>Name</th><th>Plan</th><th>Valid</th><th>Today</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </div>
+  </div>
+</main>
+
+<dialog id="qrBox">
+  <h3 id="qrName"></h3>
+  <div id="dqr"></div>
+  <p><button id="wa">Send on WhatsApp</button> <button id="copy" class="light">Copy link</button> <button id="close" class="light">Close</button></p>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const iso = d => d.toLocaleDateString("en-CA", {timeZone:"Asia/Kolkata"});
+const today = () => iso(new Date());
+let members = [], scans = [], current;
+
+// End date is one calendar month from the start date, inclusive.
+function monthEnd(s){
+  const [y,m,d] = s.split("-").map(Number);
+  const targetYear = y + (m === 12 ? 1 : 0);
+  const targetMonth = m === 12 ? 0 : m;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const end = new Date(Date.UTC(targetYear, targetMonth, Math.min(d, lastDay)));
+  end.setUTCDate(end.getUTCDate() - 1);
+  return end.toISOString().slice(0,10);
+}
+function addDay(s){ const x = new Date(s+"T00:00:00Z"); x.setUTCDate(x.getUTCDate()+1); return x.toISOString().slice(0,10); }
+function fail(error){ if (error) alert(error.message); return !!error; }
+
+function resetForm(){
+  $("memberForm").reset(); $("id").value=""; $("formTitle").textContent="Add member";
+  $("start_date").value = today(); $("end_date").value = monthEnd(today()); toggleSlot();
+}
+function toggleSlot(){ $("slotBox").classList.toggle("hidden", $("meals_per_day").value !== "1"); }
+$("meals_per_day").onchange = toggleSlot;
+$("start_date").onchange = () => { if ($("start_date").value) $("end_date").value = monthEnd($("start_date").value); };
+$("cancel").onclick = resetForm;
+
+async function start(){
+  const {data:{session}} = await db.auth.getSession();
+  let admin = false;
+  if (session) admin = (await db.rpc("is_admin")).data === true;
+  if (session && !admin){ await db.auth.signOut(); $("loginMsg").textContent = "This account is not an admin."; }
+  $("login").classList.toggle("hidden", admin);
+  $("app").classList.toggle("hidden", !admin);
+  $("logout").classList.toggle("hidden", !admin);
+  if (!admin) return;
+  const {data:s, error} = await db.from("settings").select("*").single();
+  if (!fail(error)) for (const k of ["lunch_start","lunch_end","dinner_start","dinner_end"]) $(k).value = s[k].slice(0,5);
+  resetForm(); load();
+}
+
+async function load(){
+  const a = await db.from("members").select("*").order("name");
+  const b = await db.from("scans").select("member_id,slot").eq("meal_date", today());
+  if (fail(a.error) || fail(b.error)) return;
+  members = a.data; scans = b.data; render();
+}
+
+function render(){
+  const t = today(), q = $("search").value.toLowerCase();
+  $("sActive").textContent = members.filter(m => m.active && m.start_date <= t && m.end_date >= t).length;
+  $("sLunch").textContent = scans.filter(s => s.slot==="lunch").length;
+  $("sDinner").textContent = scans.filter(s => s.slot==="dinner").length;
+  $("rows").innerHTML = members
+    .filter(m => [m.name,m.roll_no,m.phone].join(" ").toLowerCase().includes(q))
+    .map(m => {
+      const state = !m.active ? "Stopped" : m.end_date < t ? "Expired" : m.start_date > t ? "Upcoming" : "";
+      const ate = scans.filter(s => s.member_id===m.id).map(s => s.slot).join(", ") || "-";
+      const plan = m.meals_per_day===2 ? "2 / day" : "1 / day" + (m.one_meal_slot==="any" ? "" : " ("+m.one_meal_slot+")");
+      return `<tr><td>${esc(m.name)}<br><small>${esc(m.roll_no)} ${esc(m.phone)}</small></td><td>${plan}</td>
+        <td>${m.start_date} to ${m.end_date} <b class="bad">${state}</b></td><td>${ate}</td>
+        <td>${[["qr","QR"],["edit","Edit"],["renew","Renew 1 month"],["toggle",m.active?"Stop":"Resume"],["newqr","New QR"],["del","Delete"]]
+          .map(([a,l]) => `<button class="light" data-a="${a}" data-id="${m.id}">${l}</button>`).join("")}</td></tr>`;
+    }).join("") || `<tr><td colspan="5">No members yet.</td></tr>`;
+}
+$("search").oninput = render;
+
+const cardLink = m => new URL("card.html#" + m.qr_token, location.href).href;
+function showQR(m){
+  current = m; $("qrName").textContent = m.name; $("dqr").innerHTML = "";
+  new QRCode($("dqr"), {text:"MESS:"+m.qr_token, width:220, height:220});
+  $("qrBox").showModal();
+}
+$("close").onclick = () => $("qrBox").close();
+$("copy").onclick = async () => { await navigator.clipboard.writeText(cardLink(current)); $("copy").textContent="Copied"; setTimeout(()=>$("copy").textContent="Copy link",1500); };
+$("wa").onclick = () => {
+  const num = current.phone ? "91"+current.phone : "";
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent("Your Matoshree Mess QR card (do not share): "+cardLink(current))}`);
+};
+
+$("rows").onclick = async e => {
+  const {a,id} = e.target.dataset; if (!a) return;
+  const m = members.find(x => x.id===id), table = () => db.from("members");
+  if (a==="qr") return showQR(m);
+  if (a==="edit"){
+    for (const k of ["id","name","phone","roll_no","meals_per_day","one_meal_slot","start_date","end_date"]) $(k).value = m[k] ?? "";
+    $("formTitle").textContent = "Edit " + m.name; toggleSlot(); return $("memberForm").scrollIntoView({behavior:"smooth"});
+  }
+  if (a==="renew"){
+    const from = m.end_date >= today() ? addDay(m.end_date) : today(), to = monthEnd(from);
+    if (!confirm(`Payment received? Extend ${m.name} to ${to}`)) return;
+    // keep the old start date if the plan is still running, so today's meals keep working
+    const change = m.end_date >= today() ? {end_date:to, active:true} : {start_date:from, end_date:to, active:true};
+    fail((await table().update(change).eq("id",id)).error);
+  }
+  if (a==="toggle") fail((await table().update({active:!m.active}).eq("id",id)).error);
+  if (a==="newqr"){
+    if (!confirm("The old QR will stop working. Continue?")) return;
+    fail((await table().update({qr_token:crypto.randomUUID().replace(/-/g,"")}).eq("id",id)).error);
+  }
+  if (a==="del"){ if (!confirm(`Delete ${m.name} and their meal history?`)) return; fail((await table().delete().eq("id",id)).error); }
+  load();
+};
+
+$("memberForm").onsubmit = async e => {
+  e.preventDefault();
+  const row = {};
+  for (const k of ["name","phone","roll_no","one_meal_slot","start_date","end_date"]) row[k] = $(k).value.trim();
+  row.meals_per_day = Number($("meals_per_day").value);
+  const id = $("id").value;
+  const res = id ? await db.from("members").update(row).eq("id",id).select().single()
+                 : await db.from("members").insert(row).select().single();
+  if (fail(res.error)) return;
+  resetForm(); await load(); if (!id) showQR(res.data);
+};
+
+$("timeForm").onsubmit = async e => {
+  e.preventDefault();
+  const row = {};
+  for (const k of ["lunch_start","lunch_end","dinner_start","dinner_end"]) row[k] = $(k).value;
+  const {error} = await db.from("settings").update(row).eq("id",1);
+  if (!fail(error)) alert("Timings saved");
+};
+
+$("login").onsubmit = async e => {
+  e.preventDefault(); $("loginMsg").textContent = "";
+  const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("password").value});
+  if (error) $("loginMsg").textContent = error.message; else start();
+};
+$("logout").onclick = async () => { await db.auth.signOut(); location.reload(); };
+setInterval(() => { if (!$("app").classList.contains("hidden")) load(); }, 30000);
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Matoshree Mess Card</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Matoshree Mess</h1></header>
+<main><div class="card narrow" style="text-align:center">
+  <h2 id="name">Loading...</h2>
+  <div id="qr"></div>
+  <div id="info"></div>
+</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const token = location.hash.slice(1);
+const el = id => document.getElementById(id);
+let drawn = false;
+function line(text, cls){ const p = document.createElement("p"); p.textContent = text; p.className = cls||""; el("info").append(p); }
+async function load(){
+  const {data:c, error} = await db.rpc("get_card", {p_token: token});
+  if (error){ el("name").textContent = "Could not load. Check your internet."; return; }
+  if (!c){ el("name").textContent = "Invalid or old link. Ask the mess admin."; el("qr").innerHTML = el("info").innerHTML = ""; return; }
+  el("name").textContent = c.name + (c.roll ? " (" + c.roll + ")" : "");
+  if (!drawn){ new QRCode(el("qr"), {text:"MESS:"+token, width:240, height:240}); drawn = true; }
+  el("info").innerHTML = "";
+  const t = new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
+  if (!c.active) line("Membership stopped","bad");
+  else if (c.end_date < t) line("Plan expired. Please renew.","bad");
+  line(c.meals === 2 ? "Plan: 2 meals a day" : "Plan: 1 meal a day" + (c.one_meal_slot==="any" ? "" : " ("+c.one_meal_slot+")"));
+  line("Valid: " + c.start_date + " to " + c.end_date);
+  line("Lunch: " + c.lunch); line("Dinner: " + c.dinner);
+  line("Used today: " + (c.today.join(", ") || "nothing yet"), "good");
+}
+load(); setInterval(load, 20000);
+</script>
+</body>
+</html>

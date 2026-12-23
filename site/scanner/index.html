@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matoshree Scanner</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0e3b2c">
+<link rel="stylesheet" href="../style.css">
+<style>
+#result{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#fff;text-align:center;padding:24px;font-size:1.3rem}
+#result.ok{background:#14752f}#result.no{background:#b00020}
+#result h2{font-size:2.6rem;margin:0}#result button{background:#fff;color:#222;font-size:1.2rem;padding:14px 40px;margin-top:24px}
+#reader{max-width:420px;margin:0 auto}
+</style>
+</head>
+<body>
+<header><h1>Matoshree Scanner</h1><button id="logout" class="light hidden">Log out</button></header>
+<main>
+  <form id="login" class="card narrow">
+    <h2>Admin login</h2>
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="password" type="password" placeholder="Password" required>
+    <button>Log in</button>
+    <div id="msg" class="bad"></div>
+  </form>
+  <div id="app" class="hidden"><div id="reader"></div><p id="hint" style="text-align:center">Point the camera at the student's QR</p></div>
+</main>
+<div id="result" class="hidden"><h2 id="rTitle"></h2><div id="rName"></div><div id="rInfo"></div><button id="next">Scan next</button></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="../config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let busy = false;
+
+function show(ok, title, name, info){
+  $("result").className = ok ? "ok" : "no";
+  $("rTitle").textContent = title; $("rName").textContent = name||""; $("rInfo").textContent = info||"";
+  if (navigator.vibrate) navigator.vibrate(ok ? 150 : [200,100,200]);
+}
+async function onScan(text){
+  if (busy) return; busy = true;
+  if (!text.startsWith("MESS:")){
+    show(false, "✖ NOT ALLOWED", "", "Not a mess QR");
+    return;
+  }
+  const {data:r, error} = await db.rpc("scan_qr", {p_token: text.slice(5)});
+  if (error) return show(false, "⚠ NOT CHECKED", "", "Network or login problem: " + error.message);
+  if (r.ok) show(true, "✔ ALLOWED", r.name, `${r.slot.toUpperCase()} · ${r.roll||""} · valid till ${r.valid_till}`);
+  else show(false, "✖ NOT ALLOWED", r.name, r.reason);
+}
+$("next").onclick = () => { $("result").className = "hidden"; busy = false; };
+
+async function start(){
+  const {data:{session}} = await db.auth.getSession();
+  let admin = false;
+  if (session) admin = (await db.rpc("is_admin")).data === true;
+  if (session && !admin){ await db.auth.signOut(); $("msg").textContent = "This account is not an admin."; }
+  $("login").classList.toggle("hidden", admin);
+  $("app").classList.toggle("hidden", !admin);
+  $("logout").classList.toggle("hidden", !admin);
+  if (!admin) return;
+  new Html5Qrcode("reader")
+    .start({facingMode:"environment"}, {fps:10, qrbox:250}, onScan)
+    .catch(e => $("hint").textContent = "Camera not available. Allow camera permission and open over https. (" + e + ")");
+}
+$("login").onsubmit = async e => {
+  e.preventDefault(); $("msg").textContent = "";
+  const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("password").value});
+  if (error) $("msg").textContent = error.message; else start();
+};
+$("logout").onclick = async () => { await db.auth.signOut(); location.reload(); };
+start();
+</script>
+</body>
+</html>
