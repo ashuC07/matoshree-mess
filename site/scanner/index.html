@@ -28,7 +28,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-<script src="../config.js"></script>
+<script src="../config.js?v=20261223-2"></script>
 <script>
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -68,7 +68,10 @@ async function start(){
 $("login").onsubmit = async e => {
   e.preventDefault(); $("msg").textContent = "";
   const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("password").value});
-  if (error) $("msg").textContent = error.message; else start();
+  if (error) $("msg").textContent = error.message === "Failed to fetch"
+    ? "Could not reach Supabase. Refresh this page and check your internet connection."
+    : error.message;
+  else start();
 };
 $("logout").onclick = async () => { await db.auth.signOut(); location.reload(); };
 start();
