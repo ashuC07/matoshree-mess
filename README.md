@@ -18,21 +18,24 @@
 4. **Put it online:** drag the `site` folder onto app.netlify.com/drop (or use Vercel / GitHub Pages). The camera needs https.
 5. **Scanner on phone:** open `https://your-site/scanner/` in Chrome > menu > Add to Home screen.
 
-## Daily use
-- Add member, choose 1 or 2 meals, dates fill to one month. Send the QR link on WhatsApp.
-- At the counter, scan. Green = give food, red = reason is shown.
-- After payment, press **Renew 1 month**. The student keeps the same QR.
+## Try it first (demo mode)
+While `config.js` still has the placeholder text, the whole site runs on sample data stored in your browser.
+Unzip and double-click `site/index.html` (internet needed for fonts and animations).
+The scanner has a "Test as if the time is" option so you can try lunch and dinner any time.
+**Demo mode has no password. Fill in `config.js` before students use it.**
+
+## Features
+- Members: add, edit, stop, delete, renew with payment, leave days, new QR, mark a meal by hand
+- Overview: today's meals, month's collection, 7-day chart, plans ending soon with WhatsApp reminder
+- Payments list and CSV export
+- Weekly menu, notices and holidays (scanner refuses meals on a holiday)
+- Student card: QR, days left, today's menu, 28-day history, meal rating
+- Scanner: camera, photo of QR, or find by name
 
 ## Rules
-- 2-meal plan: once during lunch time and once during dinner time each day.
-- 1-meal plan: once a day (lunch only, dinner only, or either).
-- Outside meal timings nothing is accepted. Times are India time.
-- A missed meal does not carry over.
+- 2-meal plan: once at lunch and once at dinner. 1-meal plan: once a day.
+- Outside meal timings and on holidays nothing is accepted. Times are India time.
+- Missed meals do not carry over unless the admin adds leave days.
+- A screenshot of a QR still works only once per meal. Check the name on the scanner.
 
-## Know this
-A student can screenshot the QR and give it to a friend. It still works only once per meal,
-but check that the name on the scanner matches the person. If a QR leaks, press **New QR**.
-
-## Home page
-Edit menu, prices and fallback timings in `site/content.js`. The menu in it is a sample.
-Once Supabase is connected, the timings set by the admin show on the home page.
+Upgrading from the earlier version: run the whole of `database/schema.sql` again. It keeps your data.

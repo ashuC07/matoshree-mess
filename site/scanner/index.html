@@ -2,79 +2,43 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/tiro-devanagari-marathi@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5/600.css">
 <title>Matoshree Scanner</title>
-<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0e3b2c">
-<link rel="stylesheet" href="../style.css">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#17080f">
+<link rel="stylesheet" href="../theme.css">
 <style>
-#result{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#fff;text-align:center;padding:24px;font-size:1.3rem}
-#result.ok{background:#14752f}#result.no{background:#b00020}
-#result h2{font-size:2.6rem;margin:0}#result button{background:#fff;color:#222;font-size:1.2rem;padding:14px 40px;margin-top:24px}
-#reader{max-width:420px;margin:0 auto}
+main{max-width:460px}
+#result{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px;font-size:1.25rem;color:#fff}
+#result.ok{background:radial-gradient(circle,#24764a,#0d3521)}#result.no{background:radial-gradient(circle,#a3263a,#4a0c18)}
+#mark{font-size:5rem;line-height:1}
+#result h2{font-size:2.6rem;margin:0}#result button{margin-top:28px;padding:15px 44px;font-size:1.1rem}
+#reader{border-radius:14px;overflow:hidden}
 </style>
 </head>
 <body>
-<header><h1>Matoshree Scanner</h1><button id="logout" class="light hidden">Log out</button></header>
+<header><h1>Scanner</h1><div class="row"><a href="../admin.html">Admin</a><button id="logout" class="light small hidden">Log out</button></div></header>
+<div id="demo" class="demo hidden">Demo mode: sample data</div>
 <main>
-  <form id="login" class="card narrow">
-    <h2>Admin login</h2>
-    <input id="email" type="email" placeholder="Email" required>
-    <input id="password" type="password" placeholder="Password" required>
-    <button>Log in</button>
-    <div id="msg" class="bad"></div>
-  </form>
-  <div id="app" class="hidden"><div id="reader"></div><p id="hint" style="text-align:center">Point the camera at the student's QR</p></div>
+<form id="login" class="card narrow hidden"><h2>Admin login</h2>
+  <label>Email<input id="email" type="email" required></label><label>Password<input id="password" type="password" required></label>
+  <button>Log in</button> <p id="msg" class="bad"></p></form>
+<div id="app" class="hidden">
+  <div class="stats"><div class="card"><label>Lunch today</label><div class="stat" id="nL">0</div></div><div class="card"><label>Dinner today</label><div class="stat" id="nD">0</div></div></div>
+  <div class="card hidden" id="demoBox"><label>Test as if the time is<select id="pretend"><option value="">The real time</option><option value="lunch">Lunch time</option><option value="dinner">Dinner time</option></select></label></div>
+  <div class="card"><h2>Scan QR</h2><div id="reader"></div><p id="hint"></p>
+    <div class="row"><button id="camera">Start camera</button></div>
+    <label>Or choose a photo of the QR<input type="file" id="photo" accept="image/*"></label><div id="photoBox" class="hidden"></div></div>
+  <div class="card"><h2>No phone? Find the student</h2><label>Name or roll no.<input id="find" autocomplete="off"></label><ul class="list" id="found"></ul></div>
+</div>
 </main>
-<div id="result" class="hidden"><h2 id="rTitle"></h2><div id="rName"></div><div id="rInfo"></div><button id="next">Scan next</button></div>
-
+<div id="result" class="hidden" role="alert"><div id="mark"></div><h2 id="rTitle"></h2><div id="rName"></div><div id="rInfo"></div><button id="next">Scan next</button></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-<script src="../config.js?v=20261223-2"></script>
-<script>
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const $ = id => document.getElementById(id);
-let busy = false;
-
-function show(ok, title, name, info){
-  $("result").className = ok ? "ok" : "no";
-  $("rTitle").textContent = title; $("rName").textContent = name||""; $("rInfo").textContent = info||"";
-  if (navigator.vibrate) navigator.vibrate(ok ? 150 : [200,100,200]);
-}
-async function onScan(text){
-  if (busy) return; busy = true;
-  if (!text.startsWith("MESS:")){
-    show(false, "✖ NOT ALLOWED", "", "Not a mess QR");
-    return;
-  }
-  const {data:r, error} = await db.rpc("scan_qr", {p_token: text.slice(5)});
-  if (error) return show(false, "⚠ NOT CHECKED", "", "Network or login problem: " + error.message);
-  if (r.ok) show(true, "✔ ALLOWED", r.name, `${r.slot.toUpperCase()} · ${r.roll||""} · valid till ${r.valid_till}`);
-  else show(false, "✖ NOT ALLOWED", r.name, r.reason);
-}
-$("next").onclick = () => { $("result").className = "hidden"; busy = false; };
-
-async function start(){
-  const {data:{session}} = await db.auth.getSession();
-  let admin = false;
-  if (session) admin = (await db.rpc("is_admin")).data === true;
-  if (session && !admin){ await db.auth.signOut(); $("msg").textContent = "This account is not an admin."; }
-  $("login").classList.toggle("hidden", admin);
-  $("app").classList.toggle("hidden", !admin);
-  $("logout").classList.toggle("hidden", !admin);
-  if (!admin) return;
-  new Html5Qrcode("reader")
-    .start({facingMode:"environment"}, {fps:10, qrbox:250}, onScan)
-    .catch(e => $("hint").textContent = "Camera not available. Allow camera permission and open over https. (" + e + ")");
-}
-$("login").onsubmit = async e => {
-  e.preventDefault(); $("msg").textContent = "";
-  const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("password").value});
-  if (error) $("msg").textContent = error.message === "Failed to fetch"
-    ? "Could not reach Supabase. Refresh this page and check your internet connection."
-    : error.message;
-  else start();
-};
-$("logout").onclick = async () => { await db.auth.signOut(); location.reload(); };
-start();
-</script>
+<script src="../config.js"></script>
+<script src="../api.js"></script>
+<script src="../ui.js"></script>
+<script src="scanner.js"></script>
 </body>
 </html>

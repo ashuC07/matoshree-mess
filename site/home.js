@@ -1,4 +1,5 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+let holidayToday = null;
 const NS = "http://www.w3.org/2000/svg";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const animate = !reduce && window.gsap && window.ScrollTrigger;
@@ -17,22 +18,34 @@ function showTimes(){
     : now < times.lunch[0] ? "Lunch opens at " + nice(times.lunch[0])
     : now < times.dinner[0] ? "Dinner opens at " + nice(times.dinner[0])
     : "Closed. Lunch opens at " + nice(times.lunch[0]);
-  $("#status span").textContent = text;
-  $("#status").classList.toggle("open", inside(times.lunch) || inside(times.dinner));
+  $("#status span").textContent = holidayToday ? "Mess holiday today. " + holidayToday.note : text;
+  $("#status").classList.toggle("open", !holidayToday && (inside(times.lunch) || inside(times.dinner)));
 }
 showTimes(); setInterval(showTimes, 30000);
-if (window.supabase && typeof SUPABASE_URL === "string" && !SUPABASE_URL.includes("YOUR-PROJECT")) {
-  supabase.createClient(SUPABASE_URL, SUPABASE_KEY).rpc("get_timings").then(({data}) => { if (data) { times = data; showTimes(); } });
-}
-
 const weekday = ist({weekday:"long"});
 function el(tag, text, parent, cls){ const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; }
-MESS.menu.forEach(([day, l, d]) => {
-  const c = el("article", "", $("#track"), "daycard" + (day === weekday ? " today" : ""));
-  el("h3", day, c);
-  [["Lunch",l],["Dinner",d]].forEach(([n,items]) => { el("h4",n,c); const u = el("ul","",c); items.forEach(i => el("li",i,u)); });
-});
-if (MESS.menuIsSample) $("#sample").textContent = "Sample menu. The real dishes can change.";
+function drawMenu(saved){
+  $("#track").innerHTML = "";
+  const list = t => t.split(",").map(x => x.trim()).filter(Boolean);
+  MESS.menu.forEach(([day, l, d], i) => {
+    const row = saved.find(x => x.day === i);
+    const c = el("article", "", $("#track"), "daycard" + (day === weekday ? " today" : ""));
+    el("h3", day, c);
+    [["Lunch", row ? list(row.lunch) : l], ["Dinner", row ? list(row.dinner) : d]].forEach(([n,items]) => { el("h4",n,c); const u = el("ul","",c); items.forEach(x => el("li",x,u)); });
+  });
+  $("#sample").textContent = !saved.length && MESS.menuIsSample ? "Sample menu. The real dishes can change." : "";
+}
+drawMenu([]);
+// live data set by the admin (or demo data)
+API.publicInfo().then(info => {
+  if (!info) return;
+  times = {lunch:info.lunch, dinner:info.dinner};
+  holidayToday = info.holidays.find(h => h.day === API.day()) || null;
+  showTimes();
+  if (info.menu.length) drawMenu(info.menu);
+  info.notices.slice(0,2).forEach(n => el("div", n, $("#notice"), "notice"));
+  if (window.ScrollTrigger) ScrollTrigger.refresh();
+}).catch(() => {});
 MESS.plans.forEach(p => {
   const c = el("div","",$("#cards"),"plan"); el("h3",p.name,c);
   el("div", p.price || "Ask at the counter", c, "price");
@@ -44,12 +57,12 @@ $("#marq").innerHTML += $("#marq").innerHTML;
 const svg = $("#plate svg");
 function node(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; }
 svg.innerHTML = `<defs>
- <radialGradient id="steel" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fdfefe"/><stop offset=".55" stop-color="#c3ced0"/><stop offset=".8" stop-color="#e8eeef"/><stop offset="1" stop-color="#8e9c9f"/></radialGradient>
+ <radialGradient id="steel" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fff6d8"/><stop offset=".55" stop-color="#c9a45c"/><stop offset=".8" stop-color="#ecd9a4"/><stop offset="1" stop-color="#7d5c28"/></radialGradient>
  <radialGradient id="shine" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></radialGradient></defs>`;
 const spin = node("g", {}, svg);
 node("circle",{r:250,fill:"url(#steel)"},spin);
-node("circle",{r:222,fill:"none",stroke:"#8e9c9f","stroke-width":3},spin);
-node("circle",{r:214,fill:"none",stroke:"#fff","stroke-width":3,opacity:.7},spin);
+node("circle",{r:222,fill:"none",stroke:"#7d5c28","stroke-width":3},spin);
+node("circle",{r:214,fill:"none",stroke:"#fff3cc","stroke-width":3,opacity:.7},spin);
 
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 function scatter(g, n, radius, colors, rx, ry){
@@ -67,7 +80,7 @@ function item(name, x, y){
 }
 function bowl(name, angle, color, bits){
   const a = angle*Math.PI/180, g = item(name, Math.cos(a)*152, Math.sin(a)*152);
-  node("circle",{r:56,fill:"url(#steel)",stroke:"#7d8b8e","stroke-width":2},g);
+  node("circle",{r:56,fill:"url(#steel)",stroke:"#7d5c28","stroke-width":2},g);
   node("circle",{r:45,fill:color},g);
   scatter(g, 16, 34, bits, 6, 4);
   node("circle",{r:45,fill:"url(#shine)"},g);
@@ -128,7 +141,7 @@ for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++){
   const corner = [[0,0],[14,0],[0,14]].find(([a,b]) => x>=a-1 && x<a+8 && y>=b-1 && y<b+8);
   let on = rnd() > .52;
   if (corner){ const dx = x-corner[0], dy = y-corner[1], d = Math.max(Math.abs(dx-3), Math.abs(dy-3)); on = d <= 3 && d !== 2; }
-  if (on) node("rect",{x,y,width:1.02,height:1.02,fill:"#082419"},q);
+  if (on) node("rect",{x,y,width:1.02,height:1.02,fill:"#17080f"},q);
 }
 function step(i){
   $$(".steps li").forEach((li,n) => li.classList.toggle("on", n === i));
@@ -170,7 +183,7 @@ if (animate){
   gsap.timeline({scrollTrigger:{trigger:".day",start:"top top",end:"+=130%",pin:true,scrub:1}})
     .fromTo("#sun",{x:() => -innerWidth*.42, y:() => innerHeight*.1},{x:0,y:() => -innerHeight*.34,ease:"sine.out"},0)
     .to("#sun",{x:() => innerWidth*.42,y:() => innerHeight*.1,ease:"sine.in"},.5)
-    .to(".day",{backgroundColor:"#141a3d",color:"#fbfcf6",duration:.3},.55)
+    .to(".day",{backgroundColor:"#17080f",color:"#f5efe3",duration:.3},.55)
     .to("#sun",{backgroundColor:"#e8ecff",boxShadow:"0 0 70px 20px rgba(200,210,255,.45)",duration:.3},.55);
 
   const mm = gsap.matchMedia();

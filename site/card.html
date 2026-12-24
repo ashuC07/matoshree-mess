@@ -2,40 +2,75 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My Matoshree Mess Card</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/tiro-devanagari-marathi@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5/600.css">
+<title>My Matoshree Card</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+main{max-width:440px}
+.pass{text-align:center;border-color:var(--brass);position:relative;overflow:hidden}
+.pass::after{content:"";position:absolute;top:0;bottom:0;width:60px;left:-90px;background:linear-gradient(90deg,transparent,rgba(236,217,164,.18),transparent);transform:skewX(-18deg);animation:foil 5s ease-in-out infinite}
+@keyframes foil{55%,100%{left:130%}}
+.ring{width:110px;height:110px;border-radius:50%;margin:16px auto;display:grid;place-items:center;background:conic-gradient(var(--brass) var(--p),var(--line) 0)}
+.ring div{width:96px;height:96px;border-radius:50%;background:var(--plum);display:grid;place-content:center;line-height:1.1}
+.ring b{font-size:1.8rem;color:var(--brass2)}
+@media(prefers-reduced-motion:reduce){.pass::after{display:none}}
+</style>
 </head>
 <body>
-<header><h1>Matoshree Mess</h1></header>
-<main><div class="card narrow" style="text-align:center">
-  <h2 id="name">Loading...</h2>
-  <div id="qr"></div>
-  <div id="info"></div>
-</div></main>
+<header><h1>मातोश्री</h1><a href="index.html">Home page</a></header>
+<div id="demo" class="demo hidden">Demo mode: sample card</div>
+<main>
+  <div id="notices"></div>
+  <div class="card pass"><h2 id="name">Loading...</h2><div id="status"></div><div id="qr" class="qrframe"></div><div id="ring" class="ring hidden"><div><b id="left"></b><small>days left</small></div></div><p id="plan"></p></div>
+  <div id="rest" class="hidden">
+    <div class="card"><h2>Today</h2><ul class="list" id="today"></ul></div>
+    <div class="card hidden" id="rateCard"><h2 id="rateTitle"></h2><div class="stars" id="stars"></div><label>Comment (optional)<input id="comment" maxlength="200"></label><button id="send">Send rating</button></div>
+    <div class="card"><h2>Your meals, last 28 days</h2><p class="legend"><i class="lunch"></i>Lunch<i class="dinner"></i>Dinner</p><div class="month" id="month"></div></div>
+  </div>
+</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="config.js?v=20261223-2"></script>
+<script src="config.js"></script>
+<script src="content.js"></script>
+<script src="api.js"></script>
+<script src="ui.js"></script>
 <script>
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const token = location.hash.slice(1);
-const el = id => document.getElementById(id);
-let drawn = false;
-function line(text, cls){ const p = document.createElement("p"); p.textContent = text; p.className = cls||""; el("info").append(p); }
+let drawn = false, stars = 0, rateSlot = "";
+for (let i = 1; i <= 5; i++){ const b = document.createElement("button"); b.textContent = "★"; b.setAttribute("aria-label", i+" stars"); b.onclick = () => paint(i); $("#stars").append(b); }
+function paint(n){ stars = n; $$("#stars button").forEach((b,i) => b.classList.toggle("on", i<n)); }
 async function load(){
-  const {data:c, error} = await db.rpc("get_card", {p_token: token});
-  if (error){ el("name").textContent = "Could not load. Check your internet."; return; }
-  if (!c){ el("name").textContent = "Invalid or old link. Ask the mess admin."; el("qr").innerHTML = el("info").innerHTML = ""; return; }
-  el("name").textContent = c.name + (c.roll ? " (" + c.roll + ")" : "");
-  if (!drawn){ new QRCode(el("qr"), {text:"MESS:"+token, width:240, height:240}); drawn = true; }
-  el("info").innerHTML = "";
-  const t = new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
-  if (!c.active) line("Membership stopped","bad");
-  else if (c.end_date < t) line("Plan expired. Please renew.","bad");
-  line(c.meals === 2 ? "Plan: 2 meals a day" : "Plan: 1 meal a day" + (c.one_meal_slot==="any" ? "" : " ("+c.one_meal_slot+")"));
-  line("Valid: " + c.start_date + " to " + c.end_date);
-  line("Lunch: " + c.lunch); line("Dinner: " + c.dinner);
-  line("Used today: " + (c.today.join(", ") || "nothing yet"), "good");
+  const c = await API.card(token);
+  $("#rest").classList.toggle("hidden", !c);
+  if (!c){ $("#name").textContent = "This card link is not valid"; $("#plan").textContent = "Ask the mess admin for your link."; $("#qr").classList.add("hidden"); return; }
+  const t = API.day(), info = c.info, holiday = info.holidays.find(h => h.day===t);
+  const state = !c.active ? "Stopped" : c.end_date < t ? "Expired" : "Active";
+  $("#name").textContent = c.name;
+  $("#status").innerHTML = `<span class="tag ${state==="Active"?"good":"bad"}">${state}</span> <small>${esc(c.roll)}</small> ${c.tag ? `<span class="tag label">${esc(c.tag)}</span>` : ""}`;
+  if (!drawn){ drawQR($("#qr"), "MESS:"+token, 220); drawn = true; }
+  const left = Math.max(0, Math.round((Date.parse(c.end_date) - Date.parse(t))/864e5) + 1), total = Math.round((Date.parse(c.end_date) - Date.parse(c.start_date))/864e5) + 1;
+  $("#ring").classList.remove("hidden"); $("#left").textContent = left; $("#ring").style.setProperty("--p", Math.min(100,left/total*100)+"%");
+  $("#plan").textContent = (c.meals===2 ? "2 meals a day" : "1 meal a day" + (c.one_meal_slot==="any"?"":", "+c.one_meal_slot)) + ", valid till " + nice(c.end_date);
+  $("#notices").innerHTML = (holiday ? [`Mess holiday today. ${holiday.note}`] : []).concat(info.notices).map(n => `<div class="card">${esc(n)}</div>`).join("");
+
+  const weekday = (new Date(t+"T00:00:00Z").getUTCDay()+6)%7, row = info.menu.find(x => x.day===weekday);
+  const eaten = c.history.filter(h => h.meal_date===t).map(h => h.slot);
+  $("#today").innerHTML = ["lunch","dinner"].map((k,i) => { const dish = row ? row[k] : (MESS.menu[weekday][i+1]||[]).join(", ") + (MESS.menuIsSample?" (sample)":"");
+    return `<li><span>${k==="lunch"?"Lunch":"Dinner"}, ${clock(info[k][0])} to ${clock(info[k][1])}<br><small>${esc(dish)}</small></span><span class="tag ${eaten.includes(k)?"good":""}">${eaten.includes(k)?"Eaten":"Not yet"}</span></li>`; }).join("");
+
+  const next = eaten.find(s => !c.ratings.some(r => r.slot===s));
+  $("#rateCard").classList.toggle("hidden", !next);
+  if (next && next !== rateSlot){ rateSlot = next; paint(0); $("#comment").value = ""; $("#rateTitle").textContent = "How was " + next + "?"; }
+
+  $("#month").innerHTML = Array.from({length:28}, (_,i) => { const d = API.add(t,i-27), had = c.history.filter(h => h.meal_date===d);
+    return `<div title="${nice(d)}: ${had.map(h=>h.slot).join(", ")||"no meals"}">${+d.slice(8)}<span>${had.map(h => `<i class="${h.slot}"></i>`).join(" ")}</span></div>`; }).join("");
 }
+$("#send").onclick = async () => { if (!stars) return toast("Tap a star first");
+  const ok = await API.rate(token, rateSlot, stars, $("#comment").value.trim()); toast(ok ? "Rating sent" : "Could not send rating"); load(); };
+$("#demo").classList.toggle("hidden", !API.demo);
+addEventListener("hashchange", () => location.reload());
 load(); setInterval(load, 20000);
 </script>
 </body>
